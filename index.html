@@ -280,6 +280,7 @@ body{font-size:14px;font-weight:450}
     </div>
     <div id="fb_sync_badge" style="display:none;font-size:9px;font-family:var(--mono);color:var(--green);padding:2px 4px;background:rgba(34,197,94,.1);border-radius:4px">☁</div>
     <button id="fb_force_sync" onclick="forceSyncAll()" style="display:none;font-size:9px;font-family:var(--mono);background:rgba(41,128,185,.15);border:1px solid rgba(41,128,185,.4);color:#fff;padding:2px 6px;border-radius:5px;cursor:pointer">⬆</button>
+    <button id="fb_jobs_restore" onclick="sfpOpenJobsBackups()" title="ย้อนข้อมูล Shipment กลับไปเป็นสำเนาสำรองรายวัน" style="font-size:9px;font-family:var(--mono);background:rgba(255,255,255,.15);border:1px solid rgba(255,255,255,.3);color:#fff;padding:2px 6px;border-radius:5px;cursor:pointer">🕘</button>
     <button id="clear_cache_btn" onclick="clearAppCache()" title="Clear local cache (เคลียร์ข้อมูลที่ค้างในเครื่อง แล้วโหลดใหม่จาก cloud)" style="font-size:9px;font-family:var(--mono);background:rgba(255,255,255,.15);border:1px solid rgba(255,255,255,.3);color:#fff;padding:2px 6px;border-radius:5px;cursor:pointer">🧹</button>
   </div>
 </div>
@@ -1073,6 +1074,7 @@ body{font-size:14px;font-weight:450}
           <div><div style="font-size:11px;color:var(--gold);font-family:var(--mono)">COMMISSION (<span id="comm_pct_display">25</span>%)</div><div style="font-size:10px;color:var(--muted);margin-top:2px">of Gross Profit</div></div>
           <span style="font-family:var(--mono);font-size:22px;font-weight:600;color:var(--gold)" id="r_comm">$0.00</span>
         </div>
+        <div id="comm_zero_note" style="display:none;margin-top:6px;padding:7px 10px;border-radius:7px;background:rgba(192,57,43,.10);border:1px solid rgba(192,57,43,.35);color:var(--red);font-size:11px;line-height:1.4"></div>
         <div style="background:var(--s2);border:1px solid var(--border);border-radius:8px;padding:12px;margin-top:8px">
           <div style="font-size:10px;color:var(--muted);font-family:var(--mono);letter-spacing:.08em;margin-bottom:8px">THB EQUIVALENT</div>
           <div class="result-row"><span style="font-size:11px;color:var(--muted)">Rate</span><span style="font-family:var(--mono);font-size:11px;color:var(--cyan)" id="r_rate">35.50</span></div>
@@ -2123,14 +2125,48 @@ function currentMonthProfitThb(){
     return sum + (j.profit||0) * (j.rate || exRate || 35);
   }, 0);
 }
+/* ทำไมค่าคอมขึ้น 0% — คืนเหตุผลเป็นข้อความ ('' = ไม่ได้เป็น 0 หรือไม่รู้สาเหตุ)
+   เคส chonthicha.wcs@gmail.com (22 ต.ค. 2026): ช่องค่าคอมขึ้น 0% เฉยๆ ไม่บอกอะไรเลย
+   ทั้งที่สาเหตุมีแค่ 2 อย่าง — ยังไม่ใส่เงินเดือน หรือกำไรเดือนนี้ยังไม่ถึงขั้นแรก */
+window.commZeroReason = function(){
+  if((window.commRate||0) > 0) return '';
+  if(commMode === 'tiered'){
+    const s = commSalary||0, a = (commAllowance===undefined?12000:commAllowance);
+    if(s <= 0) return 'โหมดขั้นบันไดแต่ยังไม่ได้ใส่เงินเดือน — ใส่ที่ช่อง COMMISSION ด้านบน';
+    const thb  = (typeof currentMonthProfitThb==='function') ? currentMonthProfitThb() : 0;
+    const base = s*3 + a;
+    return 'กำไรเดือนนี้ ' + Math.round(thb).toLocaleString('th-TH') + ' ฿ ยังไม่ถึงขั้นแรก '
+         + Math.round(base).toLocaleString('th-TH') + ' ฿ (เงินเดือน×3 + allowance)';
+  }
+  return 'ตั้งเรตค่าคอมไว้ 0% — แก้ที่ช่อง COMMISSION ด้านบน';
+};
+window._commZeroPaint = function(){
+  const el = document.getElementById('comm_zero_note');
+  if(!el) return;
+  const why = window.commZeroReason();
+  el.style.display = why ? '' : 'none';
+  el.textContent   = why ? ('⚠ ' + why) : '';
+};
+
 // When tiered mode is on, derive commRate from this month's total profit.
 window.applyTieredRate = function(){
   if(commMode !== 'tiered') return;
   const thb = currentMonthProfitThb();
   commRate = tieredCommRate(thb);
   const info = document.getElementById('comm_tier_info');
-  if(info) info.innerHTML = `→ <b style="color:var(--gold)">${(commRate*100).toFixed(0)}%</b> · เดือนนี้ ${Math.round(thb).toLocaleString('th-TH')} ฿`;
+  if(info){
+    if((commSalary||0) <= 0){
+      /* เงินเดือน 0 = tieredCommRate คืน 0 ทุกกรณี ต้องบอกให้รู้ ไม่ใช่โชว์ 0% เฉยๆ */
+      info.innerHTML = `→ <b style="color:var(--red)">0%</b> · <span style="color:var(--red)">ยังไม่ได้ใส่เงินเดือน</span>`;
+    }else{
+      const base3 = commSalary*3 + (commAllowance===undefined?12000:commAllowance);
+      info.innerHTML = `→ <b style="color:${commRate>0?'var(--gold)':'var(--red)'}">${(commRate*100).toFixed(0)}%</b>`
+        + ` · เดือนนี้ ${Math.round(thb).toLocaleString('th-TH')} ฿`
+        + (commRate>0 ? '' : ` <span style="color:var(--red)">(ขั้นแรกต้องถึง ${Math.round(base3).toLocaleString('th-TH')} ฿)</span>`);
+    }
+  }
   const pctEl = document.getElementById('comm_pct_display'); if(pctEl) pctEl.textContent = (commRate*100).toFixed(0);
+  try{ window._commZeroPaint(); }catch(e){}
 };
 window.onCommModeChange = function(){
   commMode = document.getElementById('comm_mode_sel')?.value || 'flat';
@@ -2272,7 +2308,9 @@ function storageLoad(){
     const cfg = localStorage.getItem(SETTINGS_KEY);
     if(cfg){
       const s = JSON.parse(cfg);
-      if(s.commRate){ commRate=s.commRate; const ci=g('comm_rate_inp'); if(ci)ci.value=(commRate*100).toFixed(1); }
+      /* ใช้ !==undefined ไม่ใช่ truthy — ไม่งั้นค่าที่เซฟไว้เป็น 0 จะถูกข้าม แล้วกลับไปใช้ 25% เงียบๆ
+         (ทำให้ localStorage กับที่โหลดจากคลาวด์ไม่ตรงกัน) */
+      if(s.commRate!==undefined){ commRate=s.commRate; const ci=g('comm_rate_inp'); if(ci)ci.value=(commRate*100).toFixed(1); }
       if(s.commMode){ commMode=s.commMode; }
       if(s.commSalary!==undefined) commSalary=s.commSalary;
       if(s.commAllowance!==undefined) commAllowance=s.commAllowance;
@@ -4194,6 +4232,7 @@ function recalc(){
   set('r_sell',fmt(ts));set('r_cost',fmt(tc));set('r_profit',fmt(profit));
   set('r_margin',margin.toFixed(1)+'%');set('r_net',fmt(netProfit));set('r_comm',fmt(comm));
   set('comm_pct_display',(commRate*100).toFixed(0));
+  try{ window._commZeroPaint(); }catch(e){}
   // GP warning (gross profit as % of cost) — shows after sell/cost are entered
   const _gpw=g('gp_warning');
   if(_gpw){
@@ -13858,6 +13897,205 @@ function _sfpHash(obj){
 }
 window._sfpHash = _sfpHash;
 
+/* ══ Shipment sync v2 (1 ธ.ค. 2026) ═══════════════════════════════════════
+   ปัญหาเดิม: เครื่องที่ข้อมูลเก่า (เครื่อง B) เปิดขึ้นมาแล้วดันทั้งก้อนทับคลาวด์
+   ทั้งที่ตัวเองไม่ได้แก้อะไร งานที่อีกเครื่องเพิ่งเซฟเลยหาย
+   วิธีใหม่ = รวมทีละใบ (3-way merge) โดยจำ "หน้าตาคลาวด์ครั้งล่าสุดที่เครื่องนี้เห็น" (base)
+     · ใบที่เครื่องนี้ไม่ได้แก้  → ใช้ของคลาวด์เสมอ  (เครื่องเก่าทับไม่ได้อีก)
+     · ใบที่เครื่องนี้แก้ คลาวด์ไม่ได้แก้ → ใช้ของเครื่องนี้
+     · แก้ทั้งสองฝั่ง → ใครเวลา updatedAt ใหม่กว่าชนะ
+   ก่อนเขียนขึ้นคลาวด์ทุกครั้ง อ่านคลาวด์ล่าสุดมารวมก่อน ไม่เขียนทับแบบตาบอด
+   และสำรองสำเนาคลาวด์ไว้วันละ 1 ชุด (เก็บ 14 วัน) กดย้อนได้จากปุ่ม 🕘 */
+function _sfpCanon(o){
+  return JSON.stringify(o, (k,v)=> (v && typeof v==='object' && !Array.isArray(v))
+    ? Object.keys(v).sort().reduce((a,x)=>(a[x]=v[x],a),{}) : v);
+}
+function _sfpRowH(j){ return _sfpHash(_sfpCanon(j)); }
+function _sfpListH(list){ return _sfpHash(_sfpCanon(list||[])); }
+function _sfpBaseKey(){ return 'sfp_jobs_base_h_v1_'+(uid()||'x'); }
+function _sfpLoadBase(){
+  try{ const b=JSON.parse(localStorage.getItem(_sfpBaseKey())||'null'); return (b && typeof b==='object') ? b : null; }
+  catch(e){ return null; }
+}
+function _sfpSaveBase(list){
+  const b={}; (list||[]).forEach(j=>{ if(j && j.no!=null) b[String(j.no)]=_sfpRowH(j); });
+  try{ localStorage.setItem(_sfpBaseKey(), JSON.stringify(b)); }catch(e){}
+  return b;
+}
+function _sfpDeviceId(){
+  let d=''; try{ d=localStorage.getItem('sfp_device_id')||''; }catch(e){}
+  if(!d){ d='dev-'+Math.random().toString(36).slice(2,8); try{ localStorage.setItem('sfp_device_id', d); }catch(e){} }
+  return d;
+}
+/* แก้ไขในเครื่องที่ยังไม่ได้ประทับเวลา → ประทับตอนจะส่งขึ้น จะได้ชนะตอนตัดสินชนกัน */
+function _sfpStampDirty(list, base){
+  if(!base) return 0;
+  const now=new Date().toISOString(); let n=0;
+  (list||[]).forEach(j=>{
+    if(!j || j.no==null) return;
+    const b=base[String(j.no)];
+    if(b===undefined){ if(!j.updatedAt){ j.updatedAt=now; n++; } return; }
+    if(_sfpRowH(j)!==b){ j.updatedAt=now; n++; }
+  });
+  return n;
+}
+function _sfpMergeJobs(local, cloud, base, isDead){
+  isDead = isDead || (()=>false);
+  const cm=new Map(); (cloud||[]).forEach(j=>{ if(j && j.no!=null) cm.set(String(j.no), j); });
+  const seen=new Set(), out=[];
+  const st={keptLocal:0,tookCloud:0,conflictLocal:0,conflictCloud:0,localOnly:0,cloudOnly:0};
+  (local||[]).forEach(l=>{
+    if(!l || l.no==null) return;
+    const k=String(l.no); if(seen.has(k)) return; seen.add(k);
+    const c=cm.get(k);
+    if(!c){ out.push(l); st.localOnly++; return; }          // งานใหม่ที่ยังไม่ขึ้นคลาวด์ — ห้ามทิ้ง
+    const lh=_sfpRowH(l), ch=_sfpRowH(c);
+    if(lh===ch){ out.push(c); return; }
+    const b = base ? base[k] : undefined;
+    const lt=String(l.updatedAt||''), ct=String(c.updatedAt||'');
+    const lDirty   = (b!==undefined) ? (lh!==b) : (lt>ct);
+    const cChanged = (b!==undefined) ? (ch!==b) : true;
+    if(lDirty && !cChanged){ out.push(l); st.keptLocal++; }
+    else if(!lDirty){ out.push(c); st.tookCloud++; }
+    else if(lt>ct){ out.push(l); st.conflictLocal++; }
+    else { out.push(c); st.conflictCloud++; }
+  });
+  (cloud||[]).forEach(c=>{
+    if(!c || c.no==null) return;
+    const k=String(c.no); if(seen.has(k)) return; seen.add(k);
+    if(isDead(c.no)) return;
+    out.push(c); st.cloudOnly++;
+  });
+  return {jobs:out, stats:st};
+}
+window._sfpMergeJobs=_sfpMergeJobs; window._sfpRowH=_sfpRowH; window._sfpCanon=_sfpCanon;
+
+async function _sfpGz(str){
+  const cs=new Blob([str]).stream().pipeThrough(new CompressionStream('gzip'));
+  const buf=new Uint8Array(await new Response(cs).arrayBuffer());
+  let s=''; for(let i=0;i<buf.length;i+=0x8000) s+=String.fromCharCode.apply(null, buf.subarray(i,i+0x8000));
+  return btoa(s);
+}
+async function _sfpUngz(b64){
+  const bin=Uint8Array.from(atob(b64), c=>c.charCodeAt(0));
+  return await new Response(new Blob([bin]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
+}
+function _sfpLocalDay(){
+  const x=new Date(); return new Date(x.getTime()-x.getTimezoneOffset()*60000).toISOString().slice(0,10);
+}
+const _SFP_BK_KEEP=14;
+/* เก็บสำเนาคลาวด์ "ก่อนถูกแก้ครั้งแรกของวัน" = สภาพปลายวันก่อนหน้า */
+const _sfpBkInflight={};
+function _sfpBackupJobs(cloud, cloudAt, tag){
+  const key=(uid()||'x')+'|'+_sfpLocalDay()+'|'+(tag||'');
+  if(_sfpBkInflight[key]) return _sfpBkInflight[key];
+  const p=Promise.race([ _sfpBackupJobsImpl(cloud, cloudAt, tag),
+                         new Promise((_,j)=>setTimeout(()=>j(new Error('backup timeout')), 20000)) ]);
+  _sfpBkInflight[key]=p;
+  p.catch(()=>{}).finally(()=>{ setTimeout(()=>{ delete _sfpBkInflight[key]; }, 1000); });
+  return p;
+}
+async function _sfpBackupJobsImpl(cloud, cloudAt, tag){
+  if(!uid() || !cloud || !cloud.length) return false;
+  const day=_sfpLocalDay();
+  const id = tag ? (day+'_'+tag) : day;
+  const flagKey='sfp_jobs_bk_day_'+uid();
+  if(!tag){ try{ if(localStorage.getItem(flagKey)===day) return false; }catch(e){} }
+  const idxRef=doc(db,'users',uid(),'data','jobsBackupIndex');
+  const idxSnap=await getDoc(idxRef);
+  let days=(idxSnap.exists() && Array.isArray(idxSnap.data().days)) ? idxSnap.data().days : [];
+  if(!days.some(d=>d.id===id)){
+    const gz=await _sfpGz(JSON.stringify(cloud));
+    const meta={id, day, n:cloud.length, cloudAt:cloudAt||'', at:new Date().toISOString(),
+                by:(window._currentEmail||''), device:_sfpDeviceId(), tag:tag||''};
+    await setDoc(doc(db,'users',uid(),'data','jobsBackup_'+id), Object.assign({gz}, meta));
+    days.push(meta);
+    days.sort((a,b)=> String(a.at)<String(b.at) ? -1 : 1);
+    const drop=days.slice(0, Math.max(0, days.length-_SFP_BK_KEEP));
+    days=days.slice(-_SFP_BK_KEEP);
+    for(const d of drop){ try{ await setDoc(doc(db,'users',uid(),'data','jobsBackup_'+d.id), {gz:'', n:0, dropped:true}); }catch(e){} }
+    await setDoc(idxRef, {days, updatedAt:new Date().toISOString()});
+  }
+  if(!tag){ try{ localStorage.setItem(flagKey, day); }catch(e){} }
+  return true;
+}
+window._sfpBackupJobs=_sfpBackupJobs;
+
+/* ส่งงานขึ้นคลาวด์แบบปลอดภัย: อ่านคลาวด์ล่าสุด → รวมทีละใบ → เขียน
+   เข้าคิวทีละรอบ กันสองคำสั่งเขียนสวนกัน */
+let _sfpPushChain=Promise.resolve();
+window._sfpSafePushJobs=function(reason){
+  const p=_sfpPushChain.then(()=>_sfpSafePushJobsImpl(reason));
+  _sfpPushChain=p.catch(()=>{});
+  return p;
+};
+async function _sfpSafePushJobsImpl(reason){
+  if(!uid()) throw new Error('Not signed in');
+  const ref=doc(db,'users',uid(),'data','jobs');
+  const snap=await getDoc(ref);                         // อ่านไม่ได้ (เน็ตหลุด) = โยน error ไม่เขียนทับแบบเดา
+  const cd=snap.exists() ? snap.data() : null;
+  const cloud=(cd && Array.isArray(cd.jobs)) ? cd.jobs : [];
+  try{ await _sfpBackupJobs(cloud, cd && cd.updatedAt); }catch(e){ console.warn('jobs backup', e); }
+  const base=_sfpLoadBase();
+  _sfpStampDirty(window.savedJobs||[], base);
+  const isDead=n=>!!(window._isJobDeleted && window._isJobDeleted(n));
+  const {jobs:merged, stats}=_sfpMergeJobs(window.savedJobs||[], cloud, base, isDead);
+  const same = _sfpListH(merged)===_sfpListH(cloud);
+  if(!same){
+    await setDoc(ref, {jobs:merged, updatedAt:new Date().toISOString(),
+                       by:(window._currentEmail||''), device:_sfpDeviceId(), reason:String(reason||'')}, {merge:true});
+  }
+  window.savedJobs=merged;
+  try{ localStorage.setItem('seafreight_jobs_v1', JSON.stringify(merged));
+       localStorage.setItem('sfp_jobs_savedAt', new Date().toISOString()); }catch(e){}
+  _sfpSaveBase(merged);
+  window._sfpSyncHash.jobs=_sfpHash(merged);
+  if(stats.tookCloud || stats.cloudOnly || stats.conflictCloud){
+    try{ window.renderShipments?.(); window.updateAlertCount?.(); window.renderWorkBench?.(); }catch(e){}
+  }
+  console.log('☁ jobs push ('+(reason||'')+')', same?'ไม่มีอะไรเปลี่ยน':'เขียนแล้ว', stats);
+  return {wrote:!same, stats};
+}
+
+/* ── ย้อนข้อมูล shipment จากสำเนาสำรอง ── */
+window.sfpOpenJobsBackups = async function(){
+  if(!uid()){ toast('❌ ยังไม่ได้ล็อกอิน'); return; }
+  let days=[];
+  try{
+    const s=await getDoc(doc(db,'users',uid(),'data','jobsBackupIndex'));
+    days=(s.exists() && Array.isArray(s.data().days)) ? s.data().days.filter(d=>d.n>0) : [];
+  }catch(e){ toast('❌ อ่านรายการสำรองไม่ได้: '+(e&&e.message||e)); return; }
+  if(!days.length){ toast('ยังไม่มีสำเนาสำรอง — ระบบจะเริ่มเก็บให้อัตโนมัติวันละ 1 ชุด'); return; }
+  const fmt=t=>{ try{ return new Date(t).toLocaleString('th-TH',{dateStyle:'medium',timeStyle:'short'}); }catch(e){ return t; } };
+  const list=days.slice().reverse();
+  const msg='ย้อนข้อมูล Shipment กลับไปเป็นชุดไหน? (พิมพ์เลข)\n\n'+
+    list.map((d,i)=>(i+1)+'. '+(d.tag==='prerestore'?'[ก่อนย้อน] ':'')+'คลาวด์ ณ '+fmt(d.cloudAt||d.at)+' · '+d.n+' งาน').join('\n');
+  const pick=prompt(msg,''); if(pick==null || !String(pick).trim()) return;
+  const d=list[Number(pick)-1]; if(!d){ toast('❌ ไม่มีเลขนี้'); return; }
+  if(!confirm('ยืนยันย้อน Shipment ทั้งหมดกลับเป็นข้อมูล ณ '+fmt(d.cloudAt||d.at)+' ('+d.n+' งาน)?\n\n'+
+               'ข้อมูลปัจจุบันจะถูกเก็บสำรองไว้ก่อน (ย้อนกลับมาได้)')) return;
+  try{
+    const s=await getDoc(doc(db,'users',uid(),'data','jobsBackup_'+d.id));
+    if(!s.exists() || !s.data().gz) throw new Error('ไม่พบไฟล์สำรอง');
+    const rows=JSON.parse(await _sfpUngz(s.data().gz));
+    if(!Array.isArray(rows) || !rows.length) throw new Error('ไฟล์สำรองว่าง');
+    await _sfpPushChain.catch(()=>{});
+    const ref=doc(db,'users',uid(),'data','jobs');
+    const cur=await getDoc(ref);
+    const curJobs=(cur.exists() && Array.isArray(cur.data().jobs)) ? cur.data().jobs : [];
+    await _sfpBackupJobs(curJobs, cur.exists()?cur.data().updatedAt:'', 'prerestore'+Date.now().toString(36));
+    const now=new Date().toISOString();
+    rows.forEach(j=>{ if(j){ j.updatedAt=now; try{ window._undeleteJob && window._undeleteJob(j.no); }catch(e){} } });
+    await setDoc(ref, {jobs:rows, updatedAt:now, by:(window._currentEmail||''), device:_sfpDeviceId(), reason:'restore '+d.id}, {merge:true});
+    window.savedJobs=rows;
+    try{ localStorage.setItem('seafreight_jobs_v1', JSON.stringify(rows)); localStorage.setItem('sfp_jobs_savedAt', now); }catch(e){}
+    _sfpSaveBase(rows);
+    window._sfpSyncHash.jobs=_sfpHash(rows);
+    window.renderShipments?.(); window.updateAlertCount?.(); window.renderWorkBench?.();
+    toast('✅ ย้อนข้อมูลเป็น '+fmt(d.cloudAt||d.at)+' แล้ว ('+rows.length+' งาน) — เครื่องอื่นกดรีเฟรช');
+  }catch(e){ console.warn('restore', e); toast('❌ ย้อนไม่สำเร็จ: '+(e&&e.message||e)); }
+};
+
 // Remember login for 30 days
 setPersistence(auth, browserLocalPersistence);
 
@@ -13938,8 +14176,7 @@ window.publishRatesToShared = async function(source, skipConfirm){
 window.syncShipmentsNow = async function(){
   if(!uid()){ toast('⚠ ยังไม่ได้ล็อกอิน — งานยังไม่ขึ้น cloud'); return false; }
   try{
-    await window.fbSetStrict('data/jobs', {jobs: window.savedJobs||[], updatedAt:new Date().toISOString()});
-    if(window._sfpSyncHash) window._sfpSyncHash.jobs = _sfpHash(window.savedJobs||[]);
+    await window._sfpSafePushJobs('save');
     showSyncBadge(true);
     toast('☁ บันทึกขึ้น cloud แล้ว ✓');
     return true;
@@ -14009,8 +14246,7 @@ onAuthStateChanged(auth, async user=>{
     try{
       const jobsH = _sfpHash(window.savedJobs||[]);
       if(jobsH !== window._sfpSyncHash.jobs){
-        await fbSet('data/jobs', {jobs: window.savedJobs||[], updatedAt: new Date().toISOString()});
-        window._sfpSyncHash.jobs = jobsH;
+        await window._sfpSafePushJobs('login');
       }
       const dbRowsData = window.__getDbRows?.() || [];
       const dbH = _sfpHash(dbRowsData);
@@ -14052,47 +14288,21 @@ onAuthStateChanged(auth, async user=>{
       // Skip our own write echoing back (saves needless re-render work).
       if(_sfpHash(data.jobs) === window._sfpSyncHash.jobs) return;
       const remoteJobs = data.jobs;
-      // Merge CS-editable fields back into savedJobs
-      let changed = false;
-      remoteJobs.forEach(rj=>{
-        const lj = window.savedJobs?.find(x=>x.no===rj.no);
-        if(!lj){
-          // Shipment created on another device — add it, unless we deleted it on purpose
-          if(rj && rj.no!=null && !window._isJobDeleted?.(rj.no)){ window.savedJobs.push(rj); changed = true; }
-          return;
-        }
-        const fields = ['etd','eta','vessel','voyage','motherVessel','motherVoy','status','remarks','csTasks','lastRemarked','preAlert','assignedAt',
-          'bpdfData','siCutoff','vgmCutoff','docCutoff','gateClosing','pickupDate','turninDate','pickupPlace','pickupPic','turninAt','turninPic','paperlessCode','carrier',
-          'securedAt','confirmedAt'];   // เข้า Sale report แล้วหรือยัง + วันที่ confirm
-        // ── ช่องเงิน: เดิมไม่อยู่ในลิสต์เลย แก้ราคาที่เครื่องนึงอีกเครื่องไม่เคยรู้
-        //    ยอดรวมสองเครื่องเลยต่างกันถาวร (เคส 26 ส.ค. 2026: กำไร ส.ค. 59,836 vs 57,994)
-        //    ให้ข้ามเครื่องได้ แต่เฉพาะตอนที่ฝั่ง cloud "ใหม่กว่าจริง" เท่านั้น
-        //    ใบไหนไม่มี updatedAt ทั้งสองฝั่ง = ตัดสินไม่ได้ ไม่แตะ (กันทับข้อมูลที่เพิ่งกรอก)
-        const MONEY = ['sell','cost','profit','comm','commThb','margin','rate','q20','q40','q40hc',
-                       'charges','sells','costs','totalSell','totalCost','cbm','type','customer','shipper','pol','pod','del',
-                       'profitThbManual'];   // กำไรบาทที่กรอกเอง — ต้องข้ามเครื่องได้ด้วย
-        const _rt=String(rj.updatedAt||''), _lt=String(lj.updatedAt||'');
-        if(_rt && _lt && _rt > _lt) MONEY.forEach(f=>{
-          if(rj[f] !== undefined && JSON.stringify(rj[f]) !== JSON.stringify(lj[f])){ lj[f]=rj[f]; changed=true; }
-        });
-        /* ── ห้าม snapshot ที่ "เก่ากว่า" ทับของที่เพิ่งแก้ในเครื่อง ──────────
-           เดิมช่องกลุ่มนี้ (รวม status) ถูกทับทุกครั้งโดยไม่ดูเวลาเลย
-           พอเปลี่ยนสถานะเป็น Completed แล้ว snapshot รอบเก่าเด้งเข้ามา
-           สถานะก็ย้อนกลับเป็น Loaded เอง (ผู้ใช้แจ้ง 9 ต.ค. 2026)
-           กฎใหม่: ข้ามเฉพาะตอน "พิสูจน์ได้ว่าของเราใหม่กว่า" คือมีเวลาทั้งสองฝั่ง
-           และฝั่งคลาวด์เก่ากว่าจริง — กรณีอื่นยังทำงานเหมือนเดิมทุกอย่าง
-           (ถ้า CS Portal เขียนมาโดยไม่มี updatedAt ก็ยังรับเข้ามาได้ตามปกติ) */
-        const _cloudStale = !!(_rt && _lt && _rt < _lt);
-        if(!_cloudStale) fields.forEach(f=>{
-          if(rj[f] !== undefined && JSON.stringify(rj[f]) !== JSON.stringify(lj[f])){
-            lj[f] = rj[f];
-            changed = true;
-          }
-        });
-        // Recalc etdMonth/etaMonth if etd/eta changed
-        if(lj.etd) lj.etdMonth = lj.etd.slice(0,7);
-        if(lj.eta) lj.etaMonth = lj.eta.slice(0,7);
-      });
+      /* รวมทีละใบแบบเดียวกับตอนเปิด: ใบที่เครื่องนี้ไม่ได้แก้ = รับของคลาวด์ทั้งใบ
+         ใบที่เครื่องนี้แก้ค้างไว้ = เก็บของเรา แล้วดันขึ้นรอบถัดไป */
+      const _base = _sfpLoadBase();
+      const _isDead = n=> !!(window._isJobDeleted && window._isJobDeleted(n));
+      const _before = _sfpListH(window.savedJobs||[]);
+      const _mr = _sfpMergeJobs(window.savedJobs||[], remoteJobs, _base, _isDead);
+      _sfpSaveBase(remoteJobs);
+      let changed = _sfpListH(_mr.jobs) !== _before;
+      if(changed){
+        window.savedJobs = _mr.jobs;
+        window.savedJobs.forEach(lj=>{ if(lj && lj.etd) lj.etdMonth = String(lj.etd).slice(0,7); if(lj && lj.eta) lj.etaMonth = String(lj.eta).slice(0,7); });
+      }
+      if(_mr.stats.keptLocal || _mr.stats.conflictLocal || _mr.stats.localOnly){
+        setTimeout(()=>{ window._sfpSafePushJobs('snapshot-local').catch(e=>console.warn('push',e)); }, 300);
+      }
       if(changed){
         try{ localStorage.setItem('seafreight_jobs_v1', JSON.stringify(window.savedJobs)); }catch(e){}
         // Record the CLOUD copy's hash (not ours). If we hold shipments the cloud
@@ -14277,27 +14487,22 @@ async function initFirestoreSync(){
     const cloud = jobsSnap.jobs.filter(j=>j && !_dead(j.no));   // don't resurrect deleted/renamed ones
     let local=[]; try{ local=JSON.parse(localStorage.getItem('seafreight_jobs_v1')||'[]')||[]; }catch(e){}
     local = local.filter(j=>j && !_dead(j.no));
-    const byNo=new Map();
-    let addedLocal=0;
-    const _localTs = localStorage.getItem('sfp_jobs_savedAt')||'';
-    const _cloudTs = jobsSnap.updatedAt||'';
-    const _localNewer = _localTs && (!_cloudTs || _localTs > _cloudTs);
-    if(_localNewer){
-      // local เพิ่งเซฟใหม่กว่า cloud → ยึด local เป็นหลัก (กันข้อมูลที่เพิ่งกรอกหายตอน refresh เร็ว)
-      local.forEach(j=>{ if(j&&j.no!=null) byNo.set(String(j.no),j); });
-      cloud.forEach(j=>{ if(j&&j.no!=null&&!byNo.has(String(j.no))) byNo.set(String(j.no),j); });
-    } else {
-      cloud.forEach(j=>{ if(j&&j.no!=null) byNo.set(String(j.no),j); });
-      local.forEach(j=>{ if(j&&j.no!=null&&!byNo.has(String(j.no))){ byNo.set(String(j.no),j); addedLocal++; } });
-    }
-    const merged=[...byNo.values()];
+    /* รวมทีละใบเทียบกับ base (ดูคำอธิบาย Shipment sync v2) — แทนกฎเดิมที่ดูแค่
+       "เวลาเซฟทั้งก้อน" ซึ่งทำให้เครื่องที่ข้อมูลเก่ายึดของตัวเองทั้งก้อนแล้วดันทับคลาวด์ */
+    _sfpBackupJobs(jobsSnap.jobs, jobsSnap.updatedAt).catch(e=>console.warn('jobs backup', e));   // ไม่รอ — ไม่ให้หน้าเว็บช้า
+    const _base = _sfpLoadBase();
+    const _mr = _sfpMergeJobs(local, cloud, _base, _dead);
+    const merged = _mr.jobs;
+    const addedLocal = _mr.stats.localOnly + _mr.stats.keptLocal + _mr.stats.conflictLocal;
+    console.log('🔀 jobs merge ตอนเปิด', _mr.stats, _base?'':'(ยังไม่มี base — ตัดสินด้วย updatedAt)');
     window.savedJobs = merged;
     try{ localStorage.setItem('seafreight_jobs_v1', JSON.stringify(merged)); }catch(e){}
     window._sfpSyncHash.jobs = _sfpHash(jobsSnap.jobs);   // cloud copy — if we differ (new/deleted), we push up
+    _sfpSaveBase(cloud);                                   // base = หน้าตาคลาวด์ที่เพิ่งเห็น
     const removedDeleted = jobsSnap.jobs.length - cloud.length;
     if(addedLocal>0) console.log('🛟 กู้ '+addedLocal+' shipment ที่มีเฉพาะในเครื่อง (ยัง sync ไม่ทัน)');
     if(removedDeleted>0) console.log('🗑 ตัด '+removedDeleted+' shipment ที่ถูกลบไปแล้วออกจาก cloud');
-    if(addedLocal>0 || removedDeleted>0) setTimeout(()=>{ try{ window._sfpFlushToCloud?.(); }catch(e){} }, 800);
+    if(_sfpListH(merged)!==_sfpListH(jobsSnap.jobs)) setTimeout(()=>{ window._sfpSafePushJobs('init').catch(e=>console.warn('init push',e)); }, 800);
     window.renderNewBizList?.();
   }
   window._jobsSyncReady = true;
@@ -14436,8 +14641,7 @@ async function initFirestoreSync(){
 
     const jobsH = _sfpHash(window.savedJobs||[]);
     if(jobsH !== window._sfpSyncHash.jobs){
-      writes.push(fbSet('data/jobs', {jobs: window.savedJobs||[], updatedAt: now()}));
-      newHash.jobs = jobsH;
+      writes.push(window._sfpSafePushJobs('flush'));   // อ่านคลาวด์มารวมทีละใบก่อนเขียนเสมอ
     }
     const todosH = _sfpHash(window.todos||[]);
     if(todosH !== window._sfpSyncHash.todos){
@@ -14503,7 +14707,7 @@ async function initFirestoreSync(){
       const CHUNK = 500;
       const numChunks = Math.ceil(rates.length/CHUNK)||0;
       const promises = [
-        fbSet('data/jobs',      {jobs: window.savedJobs||[], updatedAt: new Date().toISOString()}),
+        window._sfpSafePushJobs('force'),
         fbSet('data/todos',     {todos: window.todos||[], updatedAt: new Date().toISOString()}),
         fbSet('data/settings',  {commRate: window.commRate, exRate: window.exRate, commMode, commSalary, commAllowance}),
         fbSet('data/quotations',{quotations: window.savedQuotations||[], updatedAt: new Date().toISOString()}),
