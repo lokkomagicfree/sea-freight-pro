@@ -17418,7 +17418,7 @@ window.__WWL_APP='SFP';
   var DAY = 86400000;
 
   var S = { born:Date.now(), food:70, clean:70, play:70, love:0, seen:Date.now(),
-            x:null, y:null, name:'เหมียว', coat:'orange', hidden:false,
+            x:null, y:null, name:'เหมียว', coat:'orange', hidden:false, idAt:0,
             wear:{hat:'none',body:'none',face:'none',neck:'none'} };
 
   function emailNow(){
@@ -17435,7 +17435,7 @@ window.__WWL_APP='SFP';
     return { born:+o.born || Date.now(), food:clamp(+o.food||70), clean:clamp(+o.clean||70),
              play:clamp(+o.play||70), love:Math.max(0,Math.min(999,+o.love||0)),
              seen:+o.seen || Date.now(), x:o.x==null?null:+o.x, y:o.y==null?null:+o.y,
-             name:String(o.name||'เหมียว').slice(0,20), coat:o.coat||'orange', hidden:!!o.hidden,
+             name:String(o.name||'เหมียว').slice(0,20), coat:o.coat||'orange', hidden:!!o.hidden, idAt:+o.idAt||0,
              wear:{ hat:w.hat||'none', body:w.body||'none', face:w.face||'none', neck:w.neck||'none' } };
   }
   function clamp(v){ return Math.max(0,Math.min(100,v)); }
@@ -17480,10 +17480,23 @@ window.__WWL_APP='SFP';
       }
       if(!snap) { save(); return; }
       var remote=normalize(snap);
-      if(remote.seen >= (S.seen||0)-60000){ S=remote; try{ _cloudHash=JSON.stringify(S); }catch(e){}
-        try{ localStorage.setItem(lsKey(), JSON.stringify(S)); }catch(e){}
-        paint(); face(); clampPos(); place(); applyHidden(); renderPanel();
-      } else save();
+      /* แก้ 1 ธ.ค. 2026: เดิมเอา "ตัวที่เปิดล่าสุด" ทั้งตัว → เครื่องที่มีแมวตัวอื่น (สีอื่น)
+         เปิดทีหลังเลยเปลี่ยนสี/ชื่อ/ชุดของแมวทุกเครื่อง
+         ใหม่: ตัวตน (สี ชื่อ ชุด อายุ ความรัก) ยึดตัวที่ "ผู้ใช้เลือกเองล่าสุด" (idAt)
+               ถ้ายังไม่เคยเลือกทั้งคู่ ยึดตัวที่ความรักมากกว่า (= ตัวที่เลี้ยงจริง)
+               ส่วนค่าอิ่ม/สะอาด/เล่น/ตำแหน่ง ยังใช้ของเครื่องที่เปิดล่าสุดเหมือนเดิม */
+      var ID=['coat','name','wear','born','love','idAt'];
+      var idSrc = (remote.idAt!==S.idAt) ? (remote.idAt>S.idAt ? remote : S)
+                                         : (remote.love>=S.love ? remote : S);
+      var live  = (remote.seen >= (S.seen||0)-60000) ? remote : S;
+      var next  = normalize(Object.assign({}, live));
+      ID.forEach(function(k){ next[k] = (k==='wear') ? Object.assign({}, idSrc.wear) : idSrc[k]; });
+      next.love = Math.max(remote.love, S.love);
+      var same=false; try{ same = JSON.stringify(next)===JSON.stringify(remote); }catch(e){}
+      S=next;
+      try{ localStorage.setItem(lsKey(), JSON.stringify(S)); }catch(e){}
+      paint(); face(); clampPos(); place(); applyHidden(); renderPanel();
+      if(same){ try{ _cloudHash=JSON.stringify(S); }catch(e){} } else save();
     }catch(e){ console.warn('cat cloudLoad',e); }
   }
   window.__wwlCatReload = cloudLoad;
@@ -18186,17 +18199,17 @@ window.__WWL_APP='SFP';
   panel.addEventListener('click',function(e){
     var b=e.target.closest('button'); if(!b) return;
     var ck=b.getAttribute('data-coat');
-    if(ck){ S.coat=ck; save(); paint(); renderPanel(); say('ลาย'+COATS[ck].n+'~',1600); return; }
+    if(ck){ S.coat=ck; S.idAt=Date.now(); save(); paint(); renderPanel(); say('ลาย'+COATS[ck].n+'~',1600); return; }
     var sl=b.getAttribute('data-wear');
     if(sl){ var k=b.getAttribute('data-k');
       if(!unlocked(sl,k)){ say('ยังใส่ไม่ได้ — '+needText(sl,k),2600); return; }
-      S.wear[sl]=k; save(); renderWear(); renderPanel();
+      S.wear[sl]=k; S.idAt=Date.now(); save(); renderWear(); renderPanel();
       say(k==='none'?'ถอดแล้ว~':'ใส่'+OUTFITS[sl].items[k].n+'แล้ว! 😺',1800); return; }
     var a=b.getAttribute('data-act');
     if(a==='hide'){ hideCat(); return; }
     if(a==='cheer'){ say(cheer(),5000); fx('heart'); return; }
     if(a==='rename'){ var n=prompt('ตั้งชื่อน้องแมว:',S.name);
-      if(n&&n.trim()){ S.name=n.trim().slice(0,20); save(); renderPanel(); say('ชื่อ '+S.name+' นะ!',2000); } return; }
+      if(n&&n.trim()){ S.name=n.trim().slice(0,20); S.idAt=Date.now(); save(); renderPanel(); say('ชื่อ '+S.name+' นะ!',2000); } return; }
     act(a);
   });
   document.addEventListener('mousedown',function(e){
