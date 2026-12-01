@@ -13939,6 +13939,21 @@ function _sfpStampDirty(list, base){
   });
   return n;
 }
+function _sfpEmptyV(v){ return v===undefined || v===null || v==='' || v===false || (Array.isArray(v) && !v.length); }
+function _sfpUnionRow(win, lose){
+  if(!lose) return win;
+  const r=Object.assign({}, win);
+  Object.keys(lose).forEach(f=>{
+    if(f==='updatedAt' || f==='statusHistory') return;
+    if(_sfpEmptyV(r[f]) && !_sfpEmptyV(lose[f])) r[f]=lose[f];
+  });
+  if(Array.isArray(win.statusHistory) || Array.isArray(lose.statusHistory)){
+    const m=new Map();
+    [...(lose.statusHistory||[]), ...(win.statusHistory||[])].forEach(h=>{ if(h) m.set(_sfpCanon([h.date,h.status,h.note]), h); });
+    r.statusHistory=[...m.values()].sort((a,b)=> String(a.date)<String(b.date) ? -1 : (String(a.date)>String(b.date)?1:0));
+  }
+  return r;
+}
 function _sfpMergeJobs(local, cloud, base, isDead){
   isDead = isDead || (()=>false);
   const cm=new Map(); (cloud||[]).forEach(j=>{ if(j && j.no!=null) cm.set(String(j.no), j); });
@@ -13955,10 +13970,13 @@ function _sfpMergeJobs(local, cloud, base, isDead){
     const lt=String(l.updatedAt||''), ct=String(c.updatedAt||'');
     const lDirty   = (b!==undefined) ? (lh!==b) : (lt>ct);
     const cChanged = (b!==undefined) ? (ch!==b) : true;
-    if(lDirty && !cChanged){ out.push(l); st.keptLocal++; }
-    else if(!lDirty){ out.push(c); st.tookCloud++; }
-    else if(lt>ct){ out.push(l); st.conflictLocal++; }
-    else { out.push(c); st.conflictCloud++; }
+    if(b!==undefined && lDirty && !cChanged){ out.push(l); st.keptLocal++; }
+    else if(b!==undefined && !lDirty){ out.push(c); st.tookCloud++; }
+    /* ชนกันจริง หรือยังไม่มี base ให้เทียบ → ไม่ทิ้งข้อมูลฝั่งไหนเลย
+       เอาใบที่ใหม่กว่าเป็นหลัก แล้วเติมช่องที่ว่างจากอีกฝั่ง + รวมประวัติสถานะ
+       (เคส 1 ธ.ค. 2026: เครื่องหนึ่งมีกำไรบาท อีกเครื่องมีติ๊กรับเงิน ต้องได้ทั้งคู่) */
+    else if(lt>ct){ out.push(_sfpUnionRow(l,c)); st.conflictLocal++; }
+    else { out.push(_sfpUnionRow(c,l)); st.conflictCloud++; }
   });
   (cloud||[]).forEach(c=>{
     if(!c || c.no==null) return;
