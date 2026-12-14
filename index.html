@@ -6594,16 +6594,26 @@ function renderShipments(){
   if(csSel){
     const pend=window._pendingCsFilter;
     const cur=pend!==undefined?pend:csSel.value;
-    const names=[...new Set(savedJobs.map(j=>String(j.csAssigned||'').trim()).filter(Boolean))]
-      .sort((a,b)=>a.localeCompare(b));
+    /* ชื่อเดียวกันไม่สนตัวเล็ก/ใหญ่ (film = Film = FILM) — ใช้ตัวพิมพ์เล็กเป็นคีย์
+       ป้ายที่โชว์ใช้แบบที่พิมพ์บ่อยที่สุด */
+    const cnt={};
+    savedJobs.forEach(j=>{const n=String(j.csAssigned||'').trim(); if(!n) return;
+      const k=n.toLowerCase(); (cnt[k]=cnt[k]||{})[n]=(cnt[k][n]||0)+1;});
+    const keys=Object.keys(cnt).sort((a,b)=>a.localeCompare(b));
+    const label=k=>Object.entries(cnt[k]).sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0]))[0][0];
     const esc=x=>String(x).replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;');
-    const sig=names.join('|');
+    const opts=keys.map(k=>[k,label(k)]);
+    const sig=opts.map(o=>o.join('=')).join('|');
     if(csSel.dataset.sig!==sig){
+      const keep=csSel.value;
       csSel.dataset.sig=sig;
       csSel.innerHTML='<option value="">👤 All CS</option><option value="__none__">— ยังไม่มี CS —</option>'
-        +names.map(n=>`<option value="${esc(n)}">${esc(n)}</option>`).join('');
+        +opts.map(([k,l])=>`<option value="${esc(k)}">${esc(l)}</option>`).join('');
+      if(pend===undefined) csSel.value=keep;
     }
-    if(cur && (cur==='__none__' || names.includes(cur))) csSel.value=cur; else if(pend!==undefined) csSel.value='';
+    const want=String(cur||'');
+    const wantK=want==='__none__'?want:want.toLowerCase();
+    if(wantK && (wantK==='__none__' || keys.includes(wantK))) csSel.value=wantK; else if(pend!==undefined) csSel.value='';
     window._pendingCsFilter=undefined;
   }
   const csFilt=csSel?csSel.value:'';
@@ -6650,7 +6660,7 @@ function renderShipments(){
     // POD — ค้นทั้งท่าปลายทางและปลายทางในแผ่นดิน (งาน IPI ที่ผู้ใช้จำแต่ชื่อเมืองปลายทาง)
     if(podQ&&!((j.pod||'')+' '+(j.del||'')).toLowerCase().includes(podQ))return false;
     if(stFilt&&j.status!==stFilt)return false;
-    if(csFilt){const cs=String(j.csAssigned||'').trim();if(csFilt==='__none__'?cs:cs!==csFilt)return false;}
+    if(csFilt){const cs=String(j.csAssigned||'').trim().toLowerCase();if(csFilt==='__none__'?cs:cs!==String(csFilt).toLowerCase())return false;}
     if(mthFilt){const jm=j.jobType==='import'?(j.etaMonth||''):(j.etdMonth||'');if(jm!==mthFilt)return false;}
     if(etdFrom||etdTo){const d=j.etd||'';if(!d)return false;if(etdFrom&&d<etdFrom)return false;if(etdTo&&d>etdTo)return false;}
     if(addFrom||addTo){const d=addedDay(j);if(!d)return false;if(addFrom&&d<addFrom)return false;if(addTo&&d>addTo)return false;}
