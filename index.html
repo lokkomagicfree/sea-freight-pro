@@ -7646,7 +7646,7 @@ function renderMonthlySummary(groups,sortedKeys){
   if(!mergedKeys.length && !sortedKeys.length){wrap.style.display='none';return;}
   wrap.style.display='';
 
-  let gS=0,gC=0,gP=0,gCo=0,gT=0,gJ=0,gDb=0,gPThb=0;
+  let gS=0,gC=0,gP=0,gCo=0,gT=0,gJ=0,gDb=0,gPThb=0,gPF=0,gPFComm=0;
   tbody.innerHTML=mergedKeys.map((key)=>{
     const jobs=(groups[key])||[];
     const activeJobs = jobs.filter(j=>j.status!=='cancelled');
@@ -7681,6 +7681,8 @@ function renderMonthlySummary(groups,sortedKeys){
     const _manualN = activeJobs.filter(j=>window.hasManualProfitThb(j)).length;
     const commInputVal = window.monthProfitBasis(key, activeJobs, mDb);
     const _mRate = monthlyCommRateFor(commInputVal||0);
+    gPF += Number(commInputVal)||0;                                   // ยอดรวมช่อง Profit THB (ใส่เอง)
+    if(commInputVal>0) gPFComm += Math.round(commInputVal*_mRate);     // ยอดรวม COMM จาก THB
     const commInputDisplay = commInputVal>0 ? Math.round(commInputVal*_mRate).toLocaleString('th-TH',{maximumFractionDigits:0})+' ฿'+(commMode==='tiered'?` (${(_mRate*100).toFixed(0)}%)`:'') : '—';
     return `<tr style="border-bottom:1px solid var(--border)">
       <td style="padding:9px 12px;font-family:var(--mono);font-size:12px;font-weight:700;color:var(--cyan)">${label}</td>
@@ -7727,7 +7729,9 @@ function renderMonthlySummary(groups,sortedKeys){
     <td style="padding:10px;text-align:right;font-family:var(--mono);font-size:13px;font-weight:700;color:${gCo<0?'var(--red)':'var(--gold)'}">${gCo?'$'+gCo.toFixed(2):'—'}</td>
     <td style="padding:10px;text-align:right;font-family:var(--mono);font-size:13px;font-weight:700;color:${gT<0?'var(--red)':'var(--gold)'}">${gT?(gT<0?'-':'')+Math.abs(gT).toLocaleString('th-TH',{maximumFractionDigits:0})+' ฿':'—'}</td>
     <td style="padding:10px;text-align:right;font-family:var(--mono);font-size:13px;font-weight:700;color:${gDb>=0?'var(--cyan)':'var(--red)'}">${gDb?gDb.toLocaleString('th-TH',{maximumFractionDigits:0})+' ฿':'—'}</td>
-    <td></td><td></td><td></td>
+    <td id="mpf_total" title="ยอดรวมช่อง Profit THB (ใส่เอง) ทุกเดือน" style="padding:10px;text-align:right;font-family:var(--mono);font-size:13px;font-weight:700;color:var(--cyan)">${gPF?Math.round(gPF).toLocaleString('th-TH')+' ฿':'—'}</td>
+    <td id="mpf_comm_total" title="ยอดรวม COMM จาก THB ทุกเดือน" style="padding:10px;text-align:right;font-family:var(--mono);font-size:13px;font-weight:700;color:var(--gold)">${gPFComm?gPFComm.toLocaleString('th-TH')+' ฿':'—'}</td>
+    <td></td>
   </tr>`;
 }
 
@@ -8746,6 +8750,17 @@ function recalcMonthlyComm(inp){
     el.textContent=raw>0?comm.toLocaleString('th-TH',{maximumFractionDigits:0})+' ฿'+(commMode==='tiered'?` (${(rate*100).toFixed(0)}%)`:''):'—';
     el.style.color=raw>0?'var(--gold)':'var(--muted)';
   }
+  // ยอดรวมท้ายตาราง (Profit THB ใส่เอง + COMM จาก THB) ขยับตามที่พิมพ์ทันที
+  try{
+    let tPF=0, tComm=0;
+    document.querySelectorAll('input[data-month]').forEach(x=>{
+      const v=parseFloat(x.value)||0; tPF+=v;
+      if(v>0) tComm+=Math.round(v*monthlyCommRateFor(v));
+    });
+    const tp=g('mpf_total'), tc=g('mpf_comm_total');
+    if(tp) tp.textContent = tPF ? Math.round(tPF).toLocaleString('th-TH')+' ฿' : '—';
+    if(tc) tc.textContent = tComm ? tComm.toLocaleString('th-TH')+' ฿' : '—';
+  }catch(e){}
   // Save to srData
   clearTimeout(window._monthlyCommTimer);
   window._monthlyCommTimer = setTimeout(()=>{
